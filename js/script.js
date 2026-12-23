@@ -1,6 +1,6 @@
 
 /* =========================
-   1. DOM 요소 선택
+   1. DOM 요소 선택 및 상태 관리
 ========================= */
 
 const menuToggle = document.querySelector("#menu-toggle");
@@ -11,56 +11,90 @@ const header = document.querySelector("header");
 
 const navLinks = document.querySelectorAll("nav ul a");
 
+const projectList = document.querySelector("#project-list");
+const projectStatus = document.querySelector("#project-status");
+
+/*
+   STATE 객체:
+   웹사이트에서 사용하는 주요 상태를 한곳에서 관리합니다.
+*/
+const STATE = {
+    theme: localStorage.getItem("theme") || "light",
+    menuOpen: false,
+    isScrolled: false,
+    showScrollTop: false,
+    projects: [],
+    isLoading: false,
+    hasError: false
+};
+
+// 저장된 테마 적용
+document.documentElement.setAttribute("data-theme", STATE.theme);
+
 /* =========================
    2. 햄버거 메뉴
 ========================= */
 
 menuToggle.addEventListener("click", () => {
-    navMenu.classList.toggle("active");
+
+    STATE.menuOpen = !STATE.menuOpen;
+
+    navMenu.classList.toggle("active", STATE.menuOpen);
+
 });
 
 /* 메뉴 링크 클릭 시 메뉴 닫기 */
 
 navLinks.forEach((link) => {
+
     link.addEventListener("click", () => {
+
+        STATE.menuOpen = false;
+
         navMenu.classList.remove("active");
+
     });
+
 });
 
 /* =========================
    3. 다크 모드
 ========================= */
 
-const savedTheme = localStorage.getItem("theme");
-
-if (savedTheme) {
-    document.documentElement.setAttribute("data-theme", savedTheme);
-}
-
 themeToggle.addEventListener("click", () => {
 
-    const currentTheme =
-        document.documentElement.getAttribute("data-theme");
+    STATE.theme = STATE.theme === "dark" ? "light" : "dark";
 
-    const newTheme = currentTheme === "dark" ? "light" : "dark";
+    document.documentElement.setAttribute(
+        "data-theme",
+        STATE.theme
+    );
 
-    document.documentElement.setAttribute("data-theme", newTheme);
-
-    localStorage.setItem("theme", newTheme);
+    localStorage.setItem("theme", STATE.theme);
 
 });
 
 /* =========================
-   4. 스크롤 탑 버튼
+   4. 스크롤 상태 관리
 ========================= */
 
 window.addEventListener("scroll", () => {
 
-    if (window.scrollY > 300) {
-        scrollTopButton.classList.add("active");
-    } else {
-        scrollTopButton.classList.remove("active");
-    }
+    // TOP 버튼 표시 상태
+    STATE.showScrollTop = window.scrollY > 300;
+
+    scrollTopButton.classList.toggle(
+        "active",
+        STATE.showScrollTop
+    );
+
+    // 헤더 스크롤 상태
+    STATE.isScrolled = window.scrollY > 60;
+
+    header.classList.toggle(
+        "scrolled",
+        STATE.isScrolled
+    );
 
 });
 
@@ -93,8 +127,7 @@ window.addEventListener("scroll", () => {
    6. GitHub API 요소 선택
 ========================= */
 
-const projectList = document.querySelector("#project-list");
-const projectStatus = document.querySelector("#project-status");
+// projectList와 projectStatus는 1번에서 이미 선택함
 
 /* =========================
    7. 로딩 상태
@@ -102,7 +135,11 @@ const projectStatus = document.querySelector("#project-status");
 
 const showLoading = () => {
 
-    projectStatus.textContent = "GitHub 프로젝트를 불러오는 중...";
+    STATE.isLoading = true;
+    STATE.hasError = false;
+
+    projectStatus.textContent =
+        "GitHub 프로젝트를 불러오는 중...";
 
     projectList.innerHTML = "";
 
@@ -134,11 +171,18 @@ const fetchProjects = async () => {
 
         const projects = await response.json();
 
-        renderProjects(projects);
+        STATE.projects = projects;
+        STATE.isLoading = false;
+        STATE.hasError = false;
+
+        renderProjects(STATE.projects);
 
     } catch (error) {
 
         console.error("API 오류:", error);
+
+        STATE.isLoading = false;
+        STATE.hasError = true;
 
         showError();
 
@@ -172,22 +216,30 @@ const escapeHTML = (value = "") => {
 // 프로젝트 목록 렌더링
 const renderProjects = (projects) => {
 
+    STATE.projects = projects || [];
+
     // 빈 데이터 상태
-    if (!projects || projects.length === 0) {
-
+    if (STATE.projects.length === 0) {
         projectStatus.textContent = "표시할 프로젝트가 없습니다.";
-
         projectList.innerHTML = "";
-
         return;
+    }
 
+    const filteredProjects = STATE.projects.filter((project) => {
+        return project.name && !project.fork;
+    });
+
+    if (filteredProjects.length === 0) {
+        projectStatus.textContent = "표시할 프로젝트가 없습니다.";
+        projectList.innerHTML = "";
+        return;
     }
 
     // 성공 상태
     projectStatus.textContent = "";
 
     // GitHub 데이터를 HTML 카드로 변환
-    const projectHTML = projects.map((project) => {
+    const projectHTML = filteredProjects.map((project) => {
 
         const name = escapeHTML(project.name);
 
@@ -227,7 +279,7 @@ const renderProjects = (projects) => {
 
     // HTML 카드 화면에 표시
     projectList.innerHTML = projectHTML;
-    
+
     // 새로 생성된 프로젝트 카드에 애니메이션 적용
     observeProjectCards();
 
@@ -239,6 +291,9 @@ const renderProjects = (projects) => {
 ========================= */
 
 const showError = () => {
+
+    STATE.isLoading = false;
+    STATE.hasError = true;
 
     projectStatus.textContent =
         "프로젝트를 불러올 수 없습니다.";
